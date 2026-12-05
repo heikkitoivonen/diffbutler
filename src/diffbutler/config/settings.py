@@ -122,6 +122,7 @@ class UI(Section):
     include_own_prs: bool = False
     include_assigned_prs: bool = False
     include_draft_prs: bool = False
+    include_team_approved_prs: bool = False
     max_request_age_days: int = Field(default=30, ge=0, le=36500)
     browser_command: list[str] | None = Field(default=None, min_length=1)
 

@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 
 import httpx
 from pydantic import ValidationError
@@ -42,6 +43,7 @@ from diffbutler.forges.github.mapping import (
     Review,
     SearchResult,
     Team,
+    TeamMembershipState,
     User,
     objects,
     parse,
@@ -151,6 +153,18 @@ class GitHubForge:
         else:
             warnings.append(TEAM_PAGINATION_LIMIT)
         return TeamMembership(tuple(sorted(teams)), not warnings, tuple(dict.fromkeys(warnings)))
+
+    async def team_member(self, team: str, login: str) -> bool:
+        """Whether a user is an active member of an org/slug team; False when unknown."""
+        organization, slug = team.split("/")
+        try:
+            response = await self.http.get(
+                f"orgs/{identity_part(organization)}/teams/{identity_part(slug)}"
+                f"/memberships/{identity_part(login)}"
+            )
+            return parse(TeamMembershipState, response.body).state == "active"
+        except ForgeError, ValueError:
+            return False
 
     async def get_pull_request(self, ref: PRRef) -> PullRequest:
         if ref.forge != self.id:
@@ -323,13 +337,15 @@ class GitHubForge:
                                 if team and team.organization
                                 else ref.namespace
                             )
-                            addressed = (
-                                user is not None and user.login.lower() == account.login.lower()
-                            ) or (
-                                team is not None
-                                and f"{organization}/{team.slug.lower()}" in memberships.teams
+                            team_name = (
+                                f"{organization}/{team.slug.lower()}" if team is not None else None
                             )
-                            if addressed:
+                            if team_name is not None and team_name in memberships.teams:
+                                key = f"request:{event.id:020d}"
+                                requests[key] = RequestEvent(
+                                    key, timestamp(event.created_at), team_name
+                                )
+                            elif user is not None and user.login.lower() == account.login.lower():
                                 key = f"request:{event.id:020d}"
                                 requests[key] = RequestEvent(key, timestamp(event.created_at))
                         elif endpoint.endswith("/comments"):
@@ -366,6 +382,23 @@ class GitHubForge:
                     break
             else:
                 warnings.append(ACTIVITY_PAGINATION_LIMIT)
+        requested = sorted({request.team for request in requests.values() if request.team})
+        members: dict[tuple[str, str], bool] = {}
+        for key, review in reviews.items():
+            if (
+                not requested
+                or review.state != "APPROVED"
+                or review.author.lower() == account.login.lower()
+            ):
+                continue
+            teams: list[str] = []
+            for team in requested:
+                member = (team, review.author.lower())
+                if member not in members:
+                    members[member] = await self.team_member(*member)
+                if members[member]:
+                    teams.append(team)
+            reviews[key] = replace(review, teams=tuple(teams))
         return ReviewActivity(
             account,
             tuple(requests.values()),

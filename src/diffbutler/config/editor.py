@@ -82,6 +82,8 @@ HELP: dict[str, str] = {
     "ui.include_own_prs": "Show PRs authored by your account in the queue.",
     "ui.include_assigned_prs": "Show PRs assigned to your account in the queue.",
     "ui.include_draft_prs": "Show draft PRs in the queue.",
+    "ui.include_team_approved_prs": "Show PRs requested from you only through teams after "
+    "a member of each team approved them.",
     "ui.max_request_age_days": "Hide pending PRs whose latest review request to you is older "
     "than this many days; 0 shows them all.",
     "ui.browser_command": "Browser command and arguments; the PR URL is appended. "

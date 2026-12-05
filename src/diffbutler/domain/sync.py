@@ -11,6 +11,8 @@ from diffbutler.domain.forge import Account, PRCommit, PullRequest
 class RequestEvent:
     id: str
     created_at: datetime
+    # The account's team the request was addressed to, or None for a direct request.
+    team: str | None = None
 
     @property
     def key(self) -> str:
@@ -25,6 +27,8 @@ class ReviewEvent:
     state: str
     head_sha: str
     body: str = ""
+    # For another user's approval: the account's requested teams that user belongs to.
+    teams: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -118,6 +122,49 @@ def stale_request(tracked: TrackedPR, cutoff: datetime) -> bool:
     return not any(
         event.author.lower() == login and event.created_at > request.created_at
         for event in activity.reviews
+    )
+
+
+def team_approved(tracked: TrackedPR) -> bool:
+    """Whether a pending PR requested only through teams is approved for each of them.
+
+    Each team needs an approval by a member, given after the team's newest request,
+    that is still the member's latest decisive review. A direct request to the
+    account, a started AI run, or a request source missing from the saved activity
+    keeps the PR visible.
+    """
+    activity = tracked.activity
+    if tracked.state != "PENDING_AI_REVIEW" or tracked.background_runs or activity is None:
+        return False
+    login = activity.account.login.lower()
+    if login in tracked.pull_request.requested_users or any(
+        request.team is None for request in activity.requests
+    ):
+        return False
+    requested: dict[str, datetime] = {}
+    for request in activity.requests:
+        if request.team is not None:
+            requested[request.team] = max(
+                requested.get(request.team, request.created_at), request.created_at
+            )
+    if any(
+        not source.startswith("team:") or source.removeprefix("team:") not in requested
+        for source in tracked.sources
+    ):
+        return False
+    latest: dict[str, ReviewEvent] = {}
+    for event in activity.reviews:
+        author = event.author.lower()
+        if (
+            author != login
+            and event.state in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
+            and (author not in latest or event.key > latest[author].key)
+        ):
+            latest[author] = event
+    approvals = [event for event in latest.values() if event.state == "APPROVED"]
+    return bool(requested) and all(
+        any(team in event.teams and event.created_at > since for event in approvals)
+        for team, since in requested.items()
     )
 
 

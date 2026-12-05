@@ -31,6 +31,7 @@ from diffbutler.domain.sync import (
     TrackedPR,
     merges_only,
     stale_request,
+    team_approved,
 )
 from diffbutler.forges.base import ForgeError
 from diffbutler.store.base import SyncConflict
@@ -358,6 +359,161 @@ async def test_explicit_selection_shows_old_review_request(database: Database) -
     assert await list_queue(store, max_request_age_days=30) == ()
     await service.follow_pr(REF, for_review=True)
     assert len(await list_queue(store, max_request_age_days=30)) == 1
+
+
+TEAM = "acme/reviewers"
+TEAM_PR = replace(PR, requested_users=(), requested_teams=(TEAM,))
+TEAM_REQUEST = RequestEvent("request:1", NOW, TEAM)
+
+
+def approval(
+    author: str = "teammate",
+    teams: tuple[str, ...] = (TEAM,),
+    at: datetime = NOW + timedelta(hours=1),
+    state: str = "APPROVED",
+    id: str = "review:1",
+) -> ReviewEvent:
+    return ReviewEvent(id, at, author, state, "head", teams=teams)
+
+
+def team_tracked(
+    *reviews: ReviewEvent,
+    requests: tuple[RequestEvent, ...] = (TEAM_REQUEST,),
+    pr: PullRequest = TEAM_PR,
+    **changes: object,
+) -> TrackedPR:
+    return replace(TrackedPR(pr, activity=ReviewActivity(ACCOUNT, requests, reviews)), **changes)
+
+
+@pytest.mark.parametrize(
+    "tracked,hidden",
+    [
+        (team_tracked(approval()), True),
+        (team_tracked(), False),
+        (TrackedPR(TEAM_PR), False),
+        # The approver must belong to the requested team.
+        (team_tracked(approval(teams=())), False),
+        # Your own approval is not a teammate's.
+        (team_tracked(approval(author="READER")), False),
+        (team_tracked(approval(state="COMMENTED")), False),
+        (team_tracked(approval(state="CHANGES_REQUESTED")), False),
+        # The approver's latest decisive review counts; a comment after it does not.
+        (
+            team_tracked(
+                approval(),
+                approval(state="DISMISSED", at=NOW + timedelta(hours=2), id="review:2"),
+            ),
+            False,
+        ),
+        (
+            team_tracked(
+                approval(state="CHANGES_REQUESTED", id="review:0"),
+                approval(at=NOW + timedelta(hours=2), id="review:2"),
+                approval(state="COMMENTED", at=NOW + timedelta(hours=3), id="review:3"),
+            ),
+            True,
+        ),
+        # One teammate's later change request does not undo another's approval.
+        (
+            team_tracked(
+                approval(),
+                approval("other", state="CHANGES_REQUESTED", at=NOW + timedelta(hours=2)),
+            ),
+            True,
+        ),
+        # A request for the team after the approval brings the PR back.
+        (
+            team_tracked(
+                approval(),
+                requests=(TEAM_REQUEST, RequestEvent("request:2", NOW + timedelta(hours=2), TEAM)),
+            ),
+            False,
+        ),
+        (team_tracked(approval(at=NOW - timedelta(hours=1))), False),
+        # A direct request, past or current, keeps the PR visible.
+        (team_tracked(approval(), requests=(TEAM_REQUEST, RequestEvent("request:0", NOW))), False),
+        (team_tracked(approval(), pr=replace(TEAM_PR, requested_users=("reader",))), False),
+        # Every requested team needs its own approval.
+        (
+            team_tracked(
+                approval(),
+                requests=(TEAM_REQUEST, RequestEvent("request:2", NOW, "acme/other")),
+            ),
+            False,
+        ),
+        (
+            team_tracked(
+                approval(),
+                approval("other", teams=("acme/other",), id="review:2"),
+                requests=(TEAM_REQUEST, RequestEvent("request:2", NOW, "acme/other")),
+            ),
+            True,
+        ),
+        # A request source the saved activity has not recorded keeps the PR visible.
+        (team_tracked(approval(), sources=(f"team:{TEAM}",)), True),
+        (team_tracked(approval(), sources=(f"team:{TEAM}", "team:acme/other")), False),
+        (team_tracked(approval(), sources=("user:reader",)), False),
+        (team_tracked(approval(), state="QUEUED"), False),
+        (team_tracked(approval(), background_runs=((NOW, NOW, None),)), False),
+    ],
+)
+def test_team_approved_only_for_unacted_team_only_requests(
+    tracked: TrackedPR, hidden: bool
+) -> None:
+    assert team_approved(tracked) is hidden
+
+
+def test_team_fields_load_from_legacy_activity_and_round_trip() -> None:
+    from diffbutler.store.queue import ACTIVITY_ADAPTER
+
+    activity = ReviewActivity(ACCOUNT, (TEAM_REQUEST,), (approval(),))
+    assert ACTIVITY_ADAPTER.validate_json(ACTIVITY_ADAPTER.dump_json(activity)) == activity
+    legacy = ACTIVITY_ADAPTER.dump_python(activity, mode="json")
+    del legacy["requests"][0]["team"], legacy["reviews"][0]["teams"]
+    loaded = ACTIVITY_ADAPTER.validate_python(legacy)
+    assert loaded.requests[0].team is None and loaded.reviews[0].teams == ()
+    # Saved before teams were recorded, the request reads as direct.
+    assert not team_approved(team_tracked(*loaded.reviews, requests=loaded.requests))
+
+
+@pytest.mark.asyncio
+async def test_team_approved_requests_hidden_until_requested_again(database: Database) -> None:
+    forge = FakeForge()
+    store = SQLiteQueueStore(database)
+    service = DiffButler(store, forge)
+    forge.prs[REF] = TEAM_PR
+    forge.discovery = Discovery((RequestedPR(TEAM_PR, (f"team:{TEAM}",)),), True)
+    forge.activity = ReviewActivity(ACCOUNT, (TEAM_REQUEST,))
+    await service.sync()
+    assert len(await list_queue(store)) == 1
+
+    # The PR stays followed and refreshes even when discovery no longer lists it.
+    forge.discovery = Discovery((), True)
+    forge.activity = ReviewActivity(ACCOUNT, (TEAM_REQUEST,), (approval(),))
+    await service.sync()
+    for view in ("active", "following"):
+        assert await list_queue(store, view=view) == ()
+        assert len(await list_queue(store, view=view, include_team_approved_prs=True)) == 1
+
+    later = RequestEvent("request:2", NOW + timedelta(hours=2), TEAM)
+    forge.discovery = Discovery((RequestedPR(TEAM_PR, (f"team:{TEAM}",)),), True)
+    forge.activity = ReviewActivity(ACCOUNT, (TEAM_REQUEST, later), (approval(),))
+    await service.sync()
+    assert len(await list_queue(store)) == 1
+
+
+@pytest.mark.asyncio
+async def test_explicit_selection_shows_team_approved_request(database: Database) -> None:
+    forge = FakeForge()
+    store = SQLiteQueueStore(database)
+    service = DiffButler(store, forge)
+    forge.prs[REF] = TEAM_PR
+    forge.discovery = Discovery((RequestedPR(TEAM_PR, (f"team:{TEAM}",)),), True)
+    forge.activity = ReviewActivity(ACCOUNT, (TEAM_REQUEST,), (approval(),))
+    await service.sync()
+    assert await list_queue(store) == ()
+    await service.follow_pr(REF, for_review=True)
+    assert len(await list_queue(store)) == 1
 
 
 # A PR branch with commits a1 and a2 on top of the base, then pushes to it.

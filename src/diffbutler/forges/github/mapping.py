@@ -131,6 +131,10 @@ def pull_request(value: object, *, forge: str, web_base: str) -> PullRequest:
         raise ForgeError("GitHub returned invalid pull request identity or dates") from None
 
 
+class TeamMembershipState(ResponseModel):
+    state: str
+
+
 class IssueEvent(ResponseModel):
     id: int
     event: str

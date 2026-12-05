@@ -15,6 +15,7 @@ def test_defaults_do_not_need_a_config_or_forge(tmp_path: Path) -> None:
     assert settings.ui.include_own_prs is False
     assert settings.ui.include_assigned_prs is False
     assert settings.ui.include_draft_prs is False
+    assert settings.ui.include_team_approved_prs is False
     assert settings.ui.max_request_age_days == 30
     assert settings.ui.columns[3] == settings.ui.sort_by == "state"
     assert settings.ui.sort_desc is True
@@ -23,7 +24,8 @@ def test_defaults_do_not_need_a_config_or_forge(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "setting", ["include_own_prs", "include_assigned_prs", "include_draft_prs"]
+    "setting",
+    ["include_own_prs", "include_assigned_prs", "include_draft_prs", "include_team_approved_prs"],
 )
 def test_own_pr_visibility_environment_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str

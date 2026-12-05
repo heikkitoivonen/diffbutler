@@ -71,6 +71,12 @@ Draft PRs are hidden by default too, whether requested, monitored, or followed. 
 the queue views on the next refresh and returns when it is marked ready for review;
 selecting it with `R` shows it while it is active.
 
+Pending PRs requested from you only through teams are hidden once a member of each of
+those teams has approved them, unless you have started an AI review. A direct request
+to you keeps the PR visible, and a new request to the team brings it back. Set
+`include_team_approved_prs = true` in `[ui]` to include them; selecting a PR with `R`
+shows it while it is active.
+
 Pending PRs whose newest review request to you or your team is more than 30 days old
 are hidden as well, unless you have started an AI review or submitted a review on the
 forge since that request. A new request brings the PR back. Change the cutoff with

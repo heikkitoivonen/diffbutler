@@ -335,6 +335,19 @@ them. Draft status is saved on each successful forge refresh, so a PR converted 
 and reappears once it is marked ready for review. This setting is independent of the
 other two. History, accessible-PR search, monitoring, and saved review state are preserved.
 
+`ui.include_team_approved_prs` defaults to `false`, hiding a pending PR from the same
+local queue views when you were requested only through teams and, for each of those
+teams, a member other than you approved the PR after the team's latest request. The
+approval must still be that member's latest approving, changes-requested, or dismissed
+review. A direct request to you, past or current, keeps the PR visible, as does queuing
+or running an AI review or any state other than pending. A new request to the team
+brings the PR back. Membership is checked on GitHub for each such approver and
+requested team; a failed check counts as not a member, so it never hides a PR. Set it
+to `true` or use `DIFFBUTLER_UI__INCLUDE_TEAM_APPROVED_PRS=true` to include these PRs.
+Requests and approvals come from forge activity saved on refresh, so a PR whose
+activity has not yet been fetched since upgrading stays visible.
+History, accessible-PR search, monitoring, and saved review state are preserved.
+
 `ui.max_request_age_days` defaults to `30`, hiding a pending PR from the same local
 queue views when the newest review request addressed to you or one of your teams is
 older than that many days. A PR stays visible once you act on it: queuing or running

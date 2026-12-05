@@ -21,6 +21,7 @@ from diffbutler.domain.sync import (
     merges_only,
     reconcile,
     stale_request,
+    team_approved,
 )
 from diffbutler.forges.base import ForgeError, ReadForge
 from diffbutler.store.base import QueueStore, SyncConflict
@@ -288,6 +289,7 @@ async def list_queue(
     include_own_prs: bool = False,
     include_assigned_prs: bool = False,
     include_draft_prs: bool = False,
+    include_team_approved_prs: bool = False,
     max_request_age_days: int = 0,
 ) -> tuple[PullRequestRow, ...]:
     """Read local accounts without resolving credentials or making network requests."""
@@ -315,6 +317,8 @@ async def list_queue(
             if not include_draft_prs and item.pull_request.is_draft:
                 continue
             if cutoff is not None and stale_request(item, cutoff):
+                continue
+            if not include_team_approved_prs and team_approved(item):
                 continue
             include = (
                 item.state != "DONE"

@@ -160,5 +160,6 @@ async def local_queue(
             include_own_prs=settings.ui.include_own_prs,
             include_assigned_prs=settings.ui.include_assigned_prs,
             include_draft_prs=settings.ui.include_draft_prs,
+            include_team_approved_prs=settings.ui.include_team_approved_prs,
             max_request_age_days=settings.ui.max_request_age_days,
         )

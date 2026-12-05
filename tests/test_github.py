@@ -523,6 +523,98 @@ async def test_activity_paginates_requests_and_reviews_and_filters_teams() -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("team_requested", [True, False])
+async def test_activity_records_request_teams_and_approver_membership(
+    team_requested: bool,
+) -> None:
+    lookups: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/user":
+            return httpx.Response(200, json={"login": "reader"})
+        if path == "/user/teams":
+            return httpx.Response(
+                200,
+                headers={"x-oauth-scopes": "read:org"},
+                json=[
+                    {"slug": "Reviewers", "organization": {"login": "Acme"}},
+                    {"slug": "other", "organization": {"login": "acme"}},
+                ],
+            )
+        if "/memberships/" in path:
+            lookups.append(path)
+            if path.endswith("/teammate"):
+                return httpx.Response(200, json={"state": "active", "role": "member"})
+            if path.endswith("/invited"):
+                return httpx.Response(200, json={"state": "pending", "role": "member"})
+            if path.endswith("/broken"):
+                return httpx.Response(403, json={"message": "PRIVATE BODY"})
+            return httpx.Response(404, json={"message": "Not Found"})
+        if path.endswith("/comments"):
+            return httpx.Response(200, json=[])
+        if path.endswith("/events"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 1,
+                        "event": "review_requested",
+                        "created_at": "2026-09-01T00:00:00Z",
+                        **(
+                            {"requested_team": {"slug": "Reviewers"}}
+                            if team_requested
+                            else {"requested_reviewer": {"login": "Reader"}}
+                        ),
+                    },
+                ],
+            )
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": number,
+                    "user": {"login": login},
+                    "state": state,
+                    "submitted_at": "2026-09-02T00:00:00Z",
+                    "commit_id": "head",
+                }
+                for number, (login, state) in enumerate(
+                    (
+                        ("Teammate", "APPROVED"),
+                        ("teammate", "APPROVED"),
+                        ("outsider", "APPROVED"),
+                        ("invited", "APPROVED"),
+                        ("broken", "APPROVED"),
+                        ("commenter", "COMMENTED"),
+                        ("reader", "APPROVED"),
+                    ),
+                    start=1,
+                )
+            ],
+        )
+
+    forge = adapter(handle)
+    try:
+        activity = await forge.get_review_activity(forge.ref("acme/api#1"))
+        assert activity.complete and not activity.warnings
+        team = "acme/reviewers" if team_requested else None
+        assert [request.team for request in activity.requests] == [team]
+        teams = [review.teams for review in activity.reviews]
+        if team_requested:
+            assert teams == [(team,), (team,), (), (), (), (), ()]
+            # Approvers other than you, once each, in requested teams only.
+            prefix = "/orgs/acme/teams/reviewers/memberships/"
+            assert lookups == [
+                f"{prefix}{login}" for login in ("teammate", "outsider", "invited", "broken")
+            ]
+        else:
+            assert teams == [()] * 7 and not lookups
+    finally:
+        await forge.close()
+
+
+@pytest.mark.asyncio
 async def test_partial_activity_preserves_results_and_safe_warning() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/user":

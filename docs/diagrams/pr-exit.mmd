@@ -12,3 +12,5 @@ flowchart LR
     draft -.->|"marked ready<br/>for review"| board
     board -.->|"still pending and not<br/>reviewed since a<br/>request older than<br/>max_request_age_days,<br/>unless selected with R"| stale["Hidden until<br/>requested again"]
     stale -.->|"new review<br/>request"| board
+    board -.->|"still pending, requested<br/>only through teams,<br/>and a teammate<br/>approved for each,<br/>unless selected with R<br/>or include_team_<br/>approved_prs is set"| team["Hidden while<br/>approved"]
+    team -.->|"team requested<br/>again, or approval<br/>withdrawn"| board

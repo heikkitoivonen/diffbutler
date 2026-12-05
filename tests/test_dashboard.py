@@ -205,6 +205,29 @@ async def test_draft_refresh_and_explicit_selection(
 
 
 @pytest.mark.asyncio
+async def test_team_approved_setting_hides_team_only_requests(
+    ledger: tuple[Database, SQLiteQueueStore, FakeForge, Path],
+) -> None:
+    _, queue, forge, path = ledger
+    team = "acme/reviewers"
+    pr = replace(PR, requested_users=(), requested_teams=(team,))
+    forge.prs[REF] = pr
+    forge.discovery = Discovery((RequestedPR(pr, (f"team:{team}",)),), True)
+    now = datetime.now(UTC)
+    forge.activity = ReviewActivity(
+        ACCOUNT,
+        (RequestEvent("request:1", now - timedelta(hours=1), team),),
+        (ReviewEvent("review:1", now, "teammate", "APPROVED", "head", teams=(team,)),),
+    )
+    await DiffButler(queue, forge).sync()
+    config = path.read_text()
+    for setting, visible in (("", False), ("include_team_approved_prs = true", True)):
+        path.write_text(config + f"\n[ui]\n{setting}\n")
+        assert bool(await dashboard_rows(path)) is visible
+        assert bool(await local_queue(path, "active", None)) is visible
+
+
+@pytest.mark.asyncio
 async def test_max_request_age_setting_hides_old_requests(
     ledger: tuple[Database, SQLiteQueueStore, FakeForge, Path],
 ) -> None:

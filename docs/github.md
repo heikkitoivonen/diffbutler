@@ -233,6 +233,12 @@ head changes and observed closure/merge still apply. The [dashboard](dashboard.m
 also reconciles submitted feedback, inline comments and discussion comments, retaining
 receipts and respecting later local manual/waiting choices.
 
+When one of your teams was requested, each approval by another user is checked against
+those teams with [team membership](https://docs.github.com/en/rest/teams/members#get-team-membership-for-a-user).
+Only active memberships count; a failed check, such as one without organization access,
+counts as not a member and does not mark activity incomplete. The dashboard uses the
+result to hide team-only requests a teammate approved.
+
 Completion retains the task and SHA in history, removes it from active listing, and
 atomically inserts a pending cleanup job. Closed/merged PRs stop routine refresh.
 Completed open PRs remain monitored and get a new cycle on a later push/request.
