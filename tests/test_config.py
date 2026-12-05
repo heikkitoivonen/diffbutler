@@ -15,6 +15,7 @@ def test_defaults_do_not_need_a_config_or_forge(tmp_path: Path) -> None:
     assert settings.ui.include_own_prs is False
     assert settings.ui.include_assigned_prs is False
     assert settings.ui.include_draft_prs is False
+    assert settings.ui.max_request_age_days == 30
     assert settings.ui.columns[3] == settings.ui.sort_by == "state"
     assert settings.ui.sort_desc is True
     assert settings.db.url == f"sqlite+aiosqlite:///{tmp_path}/data/diffbutler/diffbutler.db"
@@ -32,6 +33,21 @@ def test_own_pr_visibility_environment_override(
     assert getattr(load_settings(path).ui, setting) is True
     monkeypatch.setenv(f"DIFFBUTLER_UI__{setting.upper()}", "false")
     assert getattr(load_settings(path).ui, setting) is False
+
+
+def test_max_request_age_override_and_bounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text("[ui]\nmax_request_age_days = 0\n")
+    assert load_settings(path).ui.max_request_age_days == 0
+    monkeypatch.setenv("DIFFBUTLER_UI__MAX_REQUEST_AGE_DAYS", "7")
+    assert load_settings(path).ui.max_request_age_days == 7
+    monkeypatch.delenv("DIFFBUTLER_UI__MAX_REQUEST_AGE_DAYS")
+    for value in (-1, 36501):
+        path.write_text(f"[ui]\nmax_request_age_days = {value}\n")
+        with pytest.raises(ConfigError):
+            load_settings(path)
 
 
 @pytest.mark.parametrize(

@@ -1,12 +1,13 @@
 """Shared async discovery, follow-up, and browsing services; no reviewer capability."""
 
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from diffbutler.domain.forge import Account, Discovery, PRPage, PRQuery, PRRef, repository_matches
-from diffbutler.domain.sync import ReviewActivity, TrackedPR, reconcile
+from diffbutler.domain.sync import ReviewActivity, TrackedPR, reconcile, stale_request
 from diffbutler.forges.base import ForgeError, ReadForge
 from diffbutler.store.base import QueueStore, SyncConflict
 
@@ -244,9 +245,13 @@ async def list_queue(
     include_own_prs: bool = False,
     include_assigned_prs: bool = False,
     include_draft_prs: bool = False,
+    max_request_age_days: int = 0,
 ) -> tuple[PullRequestRow, ...]:
     """Read local accounts without resolving credentials or making network requests."""
     rows: list[PullRequestRow] = []
+    cutoff = (
+        datetime.now(UTC) - timedelta(days=max_request_age_days) if max_request_age_days else None
+    )
     for account in await store.accounts():
         if login is not None and account.login.lower() != login.lower():
             continue
@@ -265,6 +270,8 @@ async def list_queue(
             ):
                 continue
             if not include_draft_prs and item.pull_request.is_draft:
+                continue
+            if cutoff is not None and stale_request(item, cutoff):
                 continue
             include = (
                 item.state != "DONE"

@@ -335,6 +335,17 @@ them. Draft status is saved on each successful forge refresh, so a PR converted 
 and reappears once it is marked ready for review. This setting is independent of the
 other two. History, accessible-PR search, monitoring, and saved review state are preserved.
 
+`ui.max_request_age_days` defaults to `30`, hiding a pending PR from the same local
+queue views when the newest review request addressed to you or one of your teams is
+older than that many days. A PR stays visible once you act on it: queuing or running
+an AI review, any state other than pending, or a review you submitted on the forge after
+that request. A PR with no recorded request, such as one you only follow or monitor,
+is unaffected. A new review request brings the PR back. Set it to `0`, or use
+`DIFFBUTLER_UI__MAX_REQUEST_AGE_DAYS=0`, to show all requests; values above `36500`
+are rejected. Request times come from forge activity saved on refresh, so a PR whose
+activity has not yet been fetched stays visible. History, accessible-PR search,
+monitoring, and saved review state are preserved.
+
 `ui.columns` and `ui.sort_by` accept the registered IDs listed in SPEC §10.2;
 unknown IDs fail validation. `ui.sort_by` defaults to `state`, the fourth default
 column. `ui.browser_command` accepts an argv list, for example `["firefox", "--new-tab"]`;

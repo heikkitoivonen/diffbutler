@@ -71,6 +71,12 @@ Draft PRs are hidden by default too, whether requested, monitored, or followed. 
 the queue views on the next refresh and returns when it is marked ready for review;
 selecting it with `R` shows it while it is active.
 
+Pending PRs whose newest review request to you or your team is more than 30 days old
+are hidden as well, unless you have started an AI review or submitted a review on the
+forge since that request. A new request brings the PR back. Change the cutoff with
+`max_request_age_days` in `[ui]`; `0` shows all requests. Selecting a PR with `R`
+shows it while it is active.
+
 The default columns are PR, Title, Author, and State.
 The selected PR's repository, AI status, findings count, and age appear in the preview
 and full details. Age is the time since the PR was created, shown in hours. Headers use

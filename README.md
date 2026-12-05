@@ -141,6 +141,9 @@ PRs assigned to you are also hidden by default, even when
 you are requested directly or through a team. Set `include_assigned_prs = true` in
 `[ui]` to include them, or select one with `R`. Draft PRs are hidden until they are
 marked ready for review; set `include_draft_prs = true` in `[ui]` to include them, or
+select one with `R`. Pending PRs whose review request is more than 30 days old, and
+that you have not reviewed since, are hidden until someone requests your review again;
+set `max_request_age_days` in `[ui]` to change the cutoff, `0` to show them all, or
 select one with `R`.
 
 ### How PRs move through the board
@@ -149,7 +152,7 @@ Solid arrows are actions you take; dashed arrows happen automatically.
 
 How a PR arrives:
 
-![Flow diagram: review requests and all-PR monitoring reach the board through polling, browsing adds followed PRs, and your own, assigned, or draft PRs are hidden unless enabled; R adds a PR directly and starts a review. New PRs start as pending unless already approved, closed, or merged.](https://raw.githubusercontent.com/heikkitoivonen/diffbutler/main/docs/diagrams/pr-arrival.svg)
+![Flow diagram: review requests and all-PR monitoring reach the board through polling, browsing adds followed PRs, and your own, assigned, or draft PRs, and requests over 30 days old that you have not reviewed, are hidden unless enabled; R adds a PR directly and starts a review. New PRs start as pending unless already approved, closed, or merged.](https://raw.githubusercontent.com/heikkitoivonen/diffbutler/main/docs/diagrams/pr-arrival.svg)
 
 How its status changes:
 
@@ -163,7 +166,7 @@ refuse it.
 
 How it leaves:
 
-![Flow diagram: m, your approval, or a close or merge moves a PR to done and history, except that a merged check PR stays on the board as check+; k removes it until a refresh finds it still requested or monitored; becoming an assignee hides it unless include_assigned_prs is set or it was selected with R; converting it to draft hides it unless include_draft_prs is set or it was selected with R, until it is marked ready for review.](https://raw.githubusercontent.com/heikkitoivonen/diffbutler/main/docs/diagrams/pr-exit.svg)
+![Flow diagram: m, your approval, or a close or merge moves a PR to done and history, except that a merged check PR stays on the board as check+; k removes it until a refresh finds it still requested or monitored; becoming an assignee hides it unless include_assigned_prs is set or it was selected with R; converting it to draft hides it unless include_draft_prs is set or it was selected with R, until it is marked ready for review; a still-pending PR whose request is older than max_request_age_days and not reviewed since hides unless it was selected with R, until it is requested again.](https://raw.githubusercontent.com/heikkitoivonen/diffbutler/main/docs/diagrams/pr-exit.svg)
 
 A PR stays on the board when its review request is withdrawn; press `k` to remove it.
 A PR you only followed stays away after `k` until you follow it again.

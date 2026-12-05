@@ -102,6 +102,25 @@ def during_background(event: ReviewEvent, tracked: TrackedPR) -> bool:
     )
 
 
+def stale_request(tracked: TrackedPR, cutoff: datetime) -> bool:
+    """Whether a pending PR's newest review request predates the cutoff, unacted on.
+
+    A PR with no recorded request, a started AI run, or a review by the account
+    since that request is never stale.
+    """
+    activity = tracked.activity
+    if tracked.state != "PENDING_AI_REVIEW" or tracked.background_runs or activity is None:
+        return False
+    request = max(activity.requests, key=lambda event: event.key, default=None)
+    if request is None or request.created_at >= cutoff:
+        return False
+    login = activity.account.login.lower()
+    return not any(
+        event.author.lower() == login and event.created_at > request.created_at
+        for event in activity.reviews
+    )
+
+
 def reconcile(
     previous: TrackedPR | None,
     pr: PullRequest,

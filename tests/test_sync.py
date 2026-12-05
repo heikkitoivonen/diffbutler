@@ -22,7 +22,14 @@ from diffbutler.domain.forge import (
     ReadBudget,
     RequestedPR,
 )
-from diffbutler.domain.sync import CommentEvent, RequestEvent, ReviewActivity, ReviewEvent
+from diffbutler.domain.sync import (
+    CommentEvent,
+    RequestEvent,
+    ReviewActivity,
+    ReviewEvent,
+    TrackedPR,
+    stale_request,
+)
 from diffbutler.forges.base import ForgeError
 from diffbutler.store.base import SyncConflict
 from diffbutler.store.database import Database
@@ -230,6 +237,118 @@ async def test_approval_completion_suppression_new_cycles_and_cleanup(database: 
         assert len(jobs) == 2 and all(job.status == "pending" for job in jobs)
         old = await session.get(ReviewTask, completed.task_id)
         assert old is not None and old.completion_reason == "own_approval"
+
+
+CUTOFF = NOW - timedelta(days=30)
+OLD_REQUEST = RequestEvent("request:1", CUTOFF - timedelta(seconds=1))
+
+
+@pytest.mark.parametrize(
+    "tracked,stale",
+    [
+        (TrackedPR(PR, activity=ReviewActivity(ACCOUNT, (OLD_REQUEST,))), True),
+        # The newest request decides, whatever the event order or ID.
+        *(
+            (TrackedPR(PR, activity=ReviewActivity(ACCOUNT, requests)), False)
+            for requests in (
+                (RequestEvent("request:0", CUTOFF), OLD_REQUEST),
+                (OLD_REQUEST, RequestEvent("request:0", CUTOFF)),
+            )
+        ),
+        (TrackedPR(PR), False),
+        (TrackedPR(PR, activity=ReviewActivity(ACCOUNT)), False),
+        (
+            TrackedPR(PR, state="QUEUED", activity=ReviewActivity(ACCOUNT, (OLD_REQUEST,))),
+            False,
+        ),
+        (
+            TrackedPR(
+                PR,
+                activity=ReviewActivity(ACCOUNT, (OLD_REQUEST,)),
+                background_runs=((NOW, NOW, None),),
+            ),
+            False,
+        ),
+        # Your review after the request counts as acting on it; another reviewer's does not.
+        (
+            TrackedPR(
+                PR,
+                activity=ReviewActivity(
+                    ACCOUNT,
+                    (OLD_REQUEST,),
+                    (ReviewEvent("review:1", CUTOFF, "READER", "COMMENTED", "head"),),
+                ),
+            ),
+            False,
+        ),
+        (
+            TrackedPR(
+                PR,
+                activity=ReviewActivity(
+                    ACCOUNT,
+                    (OLD_REQUEST,),
+                    (ReviewEvent("review:1", CUTOFF, "other", "COMMENTED", "head"),),
+                ),
+            ),
+            True,
+        ),
+        (
+            TrackedPR(
+                PR,
+                activity=ReviewActivity(
+                    ACCOUNT,
+                    (OLD_REQUEST,),
+                    (
+                        ReviewEvent(
+                            "review:1",
+                            OLD_REQUEST.created_at - timedelta(seconds=1),
+                            "reader",
+                            "COMMENTED",
+                            "head",
+                        ),
+                    ),
+                ),
+            ),
+            True,
+        ),
+    ],
+)
+def test_stale_request_only_for_unacted_pending_prs(tracked: TrackedPR, stale: bool) -> None:
+    assert stale_request(tracked, CUTOFF) is stale
+
+
+@pytest.mark.asyncio
+async def test_old_review_requests_hidden_until_requested_again(database: Database) -> None:
+    forge = FakeForge()
+    store = SQLiteQueueStore(database)
+    service = DiffButler(store, forge)
+    now = datetime.now(UTC)
+    old = RequestEvent("request:1", now - timedelta(days=31))
+    forge.activity = ReviewActivity(ACCOUNT, (old,))
+    await service.sync()
+    for view in ("active", "requested", "following"):
+        assert await list_queue(store, view=view, max_request_age_days=30) == ()
+        assert len(await list_queue(store, view=view, max_request_age_days=0)) == 1
+    assert len(await list_queue(store, max_request_age_days=32)) == 1
+    assert len(await list_queue(store)) == 1
+
+    forge.activity = ReviewActivity(ACCOUNT, (old, RequestEvent("request:2", now)))
+    await service.sync()
+    assert len(await list_queue(store, max_request_age_days=30)) == 1
+
+
+@pytest.mark.asyncio
+async def test_explicit_selection_shows_old_review_request(database: Database) -> None:
+    forge = FakeForge()
+    store = SQLiteQueueStore(database)
+    service = DiffButler(store, forge)
+    forge.activity = ReviewActivity(
+        ACCOUNT, (RequestEvent("request:1", datetime.now(UTC) - timedelta(days=31)),)
+    )
+    await service.sync()
+    assert await list_queue(store, max_request_age_days=30) == ()
+    await service.follow_pr(REF, for_review=True)
+    assert len(await list_queue(store, max_request_age_days=30)) == 1
 
 
 def test_foreground_resume_attends_reviews_after_every_earlier_background_run() -> None:
