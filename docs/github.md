@@ -216,7 +216,12 @@ Reconciliation reads paginated [issue request events](https://docs.github.com/en
 and [PR reviews](https://docs.github.com/en/rest/pulls/reviews#list-reviews-for-a-pull-request).
 Event identity and timestamp watermarks survive restart. A renewed request at the
 same SHA returns a followed PR for attention once. New commits also return it to
-pending AI review, without scheduling a run. Existing requests cannot reactivate a
+pending AI review, without scheduling a run. For a PR waiting on its author, a head
+change also reads the [PR's commits](https://docs.github.com/en/rest/pulls/pulls#list-commits-on-a-pull-request);
+when every commit not reachable from the previous head is a merge commit, the PR keeps
+waiting on its author. GitHub lists at most 250 commits per PR, so a PR with that many,
+like one whose commits cannot be read or whose previous head is no longer listed after
+a rebase, returns to pending. Existing requests cannot reactivate a
 completed cycle. Approval by another person never completes an open PR.
 
 Own approval completes a cycle only on its current SHA, with complete activity,

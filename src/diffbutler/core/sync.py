@@ -6,8 +6,22 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from diffbutler.domain.forge import Account, Discovery, PRPage, PRQuery, PRRef, repository_matches
-from diffbutler.domain.sync import ReviewActivity, TrackedPR, reconcile, stale_request
+from diffbutler.domain.forge import (
+    Account,
+    Discovery,
+    PRPage,
+    PRQuery,
+    PRRef,
+    PullRequest,
+    repository_matches,
+)
+from diffbutler.domain.sync import (
+    ReviewActivity,
+    TrackedPR,
+    merges_only,
+    reconcile,
+    stale_request,
+)
 from diffbutler.forges.base import ForgeError, ReadForge
 from diffbutler.store.base import QueueStore, SyncConflict
 
@@ -50,6 +64,22 @@ class DiffButler:
         ):
             raise ForgeError("Authenticated identity does not match configured account")
         return account
+
+    async def _merge_only(self, previous: TrackedPR | None, pr: PullRequest) -> bool:
+        """Whether a PR waiting on its author gained only merge commits."""
+        if (
+            previous is None
+            or previous.state != "PENDING_AUTHOR_CHANGES"
+            or pr.state != "open"
+            or pr.head_sha == previous.pull_request.head_sha
+        ):
+            return False
+        try:
+            commits = await self.forge.list_pull_request_commits(pr.ref)
+        except ForgeError:
+            # Without the commit graph, new commits return the PR to pending as before.
+            return False
+        return merges_only(commits, previous.pull_request.head_sha, pr.head_sha)
 
     async def sync(self) -> SyncReport:
         account = await self._account()
@@ -136,7 +166,13 @@ class DiffButler:
                     activity = ReviewActivity(account, complete=False, warnings=(str(exc),))
                 complete = complete and activity.complete
                 warnings.extend(activity.warnings)
-                updated[ref] = reconcile(old, pr, activity, tuple(sorted(membership)))
+                updated[ref] = reconcile(
+                    old,
+                    pr,
+                    activity,
+                    tuple(sorted(membership)),
+                    merge_only=await self._merge_only(old, pr),
+                )
                 refreshed.add(ref)
             # Clear stale membership only after complete discovery, including closed monitors.
             if discovery.complete:
@@ -187,9 +223,16 @@ class DiffButler:
                 activity = await self.forge.get_review_activity(ref)
             except ForgeError as exc:
                 activity = ReviewActivity(account, complete=False, warnings=(str(exc),))
+            merge_only = await self._merge_only(previous, pr)
             if activity.account != account or await self._account() != account:
                 raise ForgeError("Account changed during follow; no changes saved")
-            item = reconcile(previous, pr, activity, previous.sources if previous else ())
+            item = reconcile(
+                previous,
+                pr,
+                activity,
+                previous.sources if previous else (),
+                merge_only=merge_only,
+            )
             item = replace(item, following=True, explicit_review=item.explicit_review or for_review)
             try:
                 await self.store.apply(

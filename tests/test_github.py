@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import pytest
 
-from diffbutler.domain.forge import PRQuery
+from diffbutler.domain.forge import PRQuery, PRRef
 from diffbutler.forges.base import ForgeError, ReadForge
 from diffbutler.forges.github.adapter import GitHubForge
 from diffbutler.forges.github.http import GitHubHTTP
@@ -565,3 +565,44 @@ def test_pull_request_assignees(assignees: list[dict[str, str]] | None) -> None:
     legacy = PR_ADAPTER.dump_python(pr, mode="json")
     legacy.pop("assignees")
     assert PR_ADAPTER.validate_python(legacy).assignees == ()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("total", [101, 250])
+async def test_pull_request_commits_paginate_and_refuse_truncation(total: int) -> None:
+    paths: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        assert request.url.path == "/repos/acme/api/pulls/1/commits"
+        page = int(request.url.params["page"])
+        shas = range(total)[(page - 1) * 100 : page * 100]
+        link = f'<{API}{request.url.path}?page={page + 1}>; rel="next"'
+        return httpx.Response(
+            200,
+            headers={} if page * 100 >= total else {"link": link},
+            json=[
+                {"sha": f"c{n}", "parents": [{"sha": f"c{n - 1}"}, {"sha": "base"}][: 1 + (n % 2)]}
+                for n in shas
+            ],
+        )
+
+    forge = adapter(handle)
+    try:
+        ref = forge.ref("acme/api#1")
+        if total == 250:
+            # GitHub stops listing at 250, so a full list may be truncated.
+            with pytest.raises(ForgeError, match="more commits"):
+                await forge.list_pull_request_commits(ref)
+            assert len(paths) == 3
+        else:
+            commits = await forge.list_pull_request_commits(ref)
+            assert len(paths) == 2 and len(commits) == total
+            assert commits[0].parents == ("c-1",)
+            assert commits[1].sha == "c1" and commits[1].parents == ("c0", "base")
+        with pytest.raises(ForgeError, match="different forge"):
+            await forge.list_pull_request_commits(
+                PRRef("github:https://other.invalid", "acme", "api", 1)
+            )
+    finally:
+        await forge.close()

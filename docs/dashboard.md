@@ -430,6 +430,11 @@ entries. The default view and return from History show Active. A discovered PR i
 automatically followed, so submitting comments or losing its GitHub review request
 does not hide an unfinished review. Waiting-for-author reviews remain visible across
 polls and restarts, and new commits return them to pending without starting AI.
+A push that adds only merge commits, such as merging the base branch or an updated
+parent branch of a stack, keeps the PR in `author` with a notice instead, since merging
+rarely addresses review comments. A push that adds any other commit, a rebase or
+force push, a renewed review request, or a commit list that cannot be read still
+returns it to pending.
 Use the Requested filter to see current review requests and explicitly selected active PRs.
 Refresh failures show the specific safe forge diagnostic
 and preserve saved rows. No AI review starts as a result of this switch.

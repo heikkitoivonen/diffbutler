@@ -10,6 +10,7 @@ from diffbutler.domain.forge import (
     Account,
     Discovery,
     ForgeHealth,
+    PRCommit,
     PRPage,
     PRQuery,
     PRRef,
@@ -36,6 +37,7 @@ from diffbutler.forges.base import (
 from diffbutler.forges.github.http import GitHubHTTP
 from diffbutler.forges.github.mapping import (
     Comment,
+    Commit,
     IssueEvent,
     Review,
     SearchResult,
@@ -47,6 +49,8 @@ from diffbutler.forges.github.mapping import (
     timestamp,
 )
 from diffbutler.forges.github.repositories import list_repositories
+
+GITHUB_PR_COMMIT_LIMIT = 250
 
 
 def repository_qualifier(repository: str) -> str:
@@ -370,6 +374,23 @@ class GitHubForge:
             tuple(dict.fromkeys(warnings)),
             tuple(comments.values()),
         )
+
+    async def list_pull_request_commits(self, ref: PRRef) -> tuple[PRCommit, ...]:
+        if ref.forge != self.id:
+            raise ForgeError("PR identity belongs to a different forge")
+        commits: list[PRCommit] = []
+        endpoint = f"repos/{ref.namespace}/{ref.repository}/pulls/{ref.number}/commits"
+        # GitHub lists at most 250 commits per PR, the first three pages of 100.
+        for page in range(1, 4):
+            response = await self.http.get(endpoint, {"per_page": 100, "page": page})
+            for value in objects(response.body):
+                commit = parse(Commit, value)
+                commits.append(PRCommit(commit.sha, tuple(parent.sha for parent in commit.parents)))
+            if not response.next_page:
+                break
+        if len(commits) >= GITHUB_PR_COMMIT_LIMIT:
+            raise ForgeError("PR has more commits than GitHub lists")
+        return tuple(commits)
 
     async def health(self) -> ForgeHealth:
         account = await self.whoami()

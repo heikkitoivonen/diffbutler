@@ -13,6 +13,7 @@ flowchart TD
     running -->|"Ctrl+C"| pending
     running -.->|"agent failed"| pending
     github -.->|"new commits or<br/>review requested again"| pending
+    author -.->|"only merge commits<br/>pushed: stays author"| author
     github -.->|"your review with<br/>comments or<br/>requested changes"| author
     github -.->|"you approved, or PR<br/>closed or merged"| done
     done -.->|"new commits after<br/>you approved"| doneplus["done+"]

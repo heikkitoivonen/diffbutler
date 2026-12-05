@@ -156,11 +156,14 @@ How a PR arrives:
 
 How its status changes:
 
-![State diagram: r queues a review, the worker runs it, and the result is approve or check; w, a, and m move a PR between author, approve, and done; Ctrl+C or a failed agent returns it to pending; GitHub commits, your submitted reviews, and closes or merges move it automatically; new commits after approval show done+; a check PR that is merged shows check+, and m moves it to done.](https://raw.githubusercontent.com/heikkitoivonen/diffbutler/main/docs/diagrams/pr-status.svg)
+![State diagram: r queues a review, the worker runs it, and the result is approve or check; w, a, and m move a PR between author, approve, and done; Ctrl+C or a failed agent returns it to pending; GitHub commits, your submitted reviews, and closes or merges move it automatically, though a push of only merge commits leaves author unchanged; new commits after approval show done+; a check PR that is merged shows check+, and m moves it to done.](https://raw.githubusercontent.com/heikkitoivonen/diffbutler/main/docs/diagrams/pr-status.svg)
 
 `r`, `a`, `w`, and `m` work from any open status, not only along the arrows shown,
 though `r` refuses while a review is already queued or running. New commits on a
-`done+` PR keep it `done+` rather than returning it to `pending`. On a merged `check+`
+`done+` PR keep it `done+` rather than returning it to `pending`. An `author` PR stays
+`author` when a push adds only merge commits, such as merging `main` or an updated
+parent branch of a stack, since that rarely addresses review comments; a rebase still
+returns it to `pending`. On a merged `check+`
 PR, `c` resumes its conversation and `m` completes it as merged; `a`, `w`, and `r`
 refuse it.
 

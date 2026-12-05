@@ -76,6 +76,12 @@ class PullRequest:
 
 
 @dataclass(frozen=True)
+class PRCommit:
+    sha: str
+    parents: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class PRQuery:
     repository: str | None = None
     author: str | None = None

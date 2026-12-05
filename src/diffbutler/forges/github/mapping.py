@@ -148,6 +148,15 @@ class Review(ResponseModel):
     commit_id: str | None = None
 
 
+class CommitParent(ResponseModel):
+    sha: str
+
+
+class Commit(ResponseModel):
+    sha: str
+    parents: list[CommitParent]
+
+
 class Comment(ResponseModel):
     id: int
     user: User | None

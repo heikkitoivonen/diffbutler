@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from diffbutler.domain.forge import Account, PullRequest
+from diffbutler.domain.forge import Account, PRCommit, PullRequest
 
 
 @dataclass(frozen=True)
@@ -121,13 +121,40 @@ def stale_request(tracked: TrackedPR, cutoff: datetime) -> bool:
     )
 
 
+def merges_only(commits: tuple[PRCommit, ...], old_head: str, new_head: str) -> bool:
+    """Whether every PR commit added since the old head is a merge commit.
+
+    Merging the base adds only a merge commit, since the merged commits are already
+    in the base; so does merging a stack's parent branch whose own new commits are
+    merges. A rewritten history loses the old head.
+    """
+    by_sha = {commit.sha: commit for commit in commits}
+    if old_head not in by_sha or new_head not in by_sha:
+        return False
+    seen: set[str] = set()
+    pending = [old_head]
+    while pending:
+        sha = pending.pop()
+        if sha in by_sha and sha not in seen:
+            seen.add(sha)
+            pending.extend(by_sha[sha].parents)
+    added = [commit for commit in commits if commit.sha not in seen]
+    return bool(added) and all(len(commit.parents) > 1 for commit in added)
+
+
 def reconcile(
     previous: TrackedPR | None,
     pr: PullRequest,
     activity: ReviewActivity,
     sources: tuple[str, ...],
+    *,
+    merge_only: bool = False,
 ) -> TrackedPR:
-    """Observe only complete activity; never dispatch AI or trust posting claims."""
+    """Observe only complete activity; never dispatch AI or trust posting claims.
+
+    `merge_only` says the new head adds only merge commits; it keeps a PR waiting
+    on its author, since merging the base rarely addresses review comments.
+    """
     current = previous or TrackedPR(pr)
     request = max(activity.requests, key=lambda event: event.key, default=None)
     by_account = [
@@ -169,7 +196,15 @@ def reconcile(
         activity=activity if activity.complete else current.activity,
         refresh_pending=not activity.complete,
     )
-    if changed and pr.state == "open":
+    if (
+        changed
+        and pr.state == "open"
+        and merge_only
+        and not requested_again
+        and current.state == "PENDING_AUTHOR_CHANGES"
+    ):
+        result = replace(result, notice="Merge commits only; still waiting on the author")
+    elif changed and pr.state == "open":
         changed_after_approval = (
             head_changed
             and not requested_again

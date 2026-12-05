@@ -15,6 +15,7 @@ from diffbutler.domain.forge import (
     Account,
     Discovery,
     ForgeHealth,
+    PRCommit,
     PRPage,
     PRQuery,
     PRRef,
@@ -28,6 +29,7 @@ from diffbutler.domain.sync import (
     ReviewActivity,
     ReviewEvent,
     TrackedPR,
+    merges_only,
     stale_request,
 )
 from diffbutler.forges.base import ForgeError
@@ -67,6 +69,8 @@ class FakeForge:
         self.prs = {REF: PR}
         self.discovery = Discovery((RequestedPR(PR, ("user:reader",)),), True)
         self.activity = ReviewActivity(ACCOUNT)
+        # None makes listing the PR's commits fail.
+        self.commits: tuple[PRCommit, ...] | None = ()
         self.lookups: list[PRRef] = []
         self.cursors: list[str | None] = []
         self.failed: set[PRRef] = set()
@@ -101,6 +105,11 @@ class FakeForge:
 
     async def get_review_activity(self, ref: PRRef) -> ReviewActivity:
         return self.activity
+
+    async def list_pull_request_commits(self, ref: PRRef) -> tuple[PRCommit, ...]:
+        if self.commits is None:
+            raise ForgeError("Synthetic commit listing failure")
+        return self.commits
 
     async def search_pull_requests(self, query: PRQuery, cursor: str | None = None) -> PRPage:
         self.cursors.append(cursor)
@@ -349,6 +358,154 @@ async def test_explicit_selection_shows_old_review_request(database: Database) -
     assert await list_queue(store, max_request_age_days=30) == ()
     await service.follow_pr(REF, for_review=True)
     assert len(await list_queue(store, max_request_age_days=30)) == 1
+
+
+# A PR branch with commits a1 and a2 on top of the base, then pushes to it.
+BRANCH = (PRCommit("a1", ("base1",)), PRCommit("a2", ("a1",)))
+MERGE_BASE = PRCommit("m1", ("a2", "base2"))
+
+
+@pytest.mark.parametrize(
+    "commits,old,new,expected",
+    [
+        ((*BRANCH, MERGE_BASE), "a2", "m1", True),
+        ((*BRANCH, MERGE_BASE, PRCommit("m2", ("m1", "base3"))), "a2", "m2", True),
+        # Stacked on parent commit p1, which is listed once the parent lands by squash.
+        (
+            (PRCommit("p1", ("base1",)), PRCommit("b1", ("p1",)), PRCommit("m1", ("b1", "base2"))),
+            "b1",
+            "m1",
+            True,
+        ),
+        # The parent branch merged the base, then this PR merged the parent branch.
+        (
+            (
+                PRCommit("p1", ("base1",)),
+                PRCommit("b1", ("p1",)),
+                PRCommit("pm", ("p1", "base2")),
+                PRCommit("m1", ("b1", "pm")),
+            ),
+            "b1",
+            "m1",
+            True,
+        ),
+        # The parent branch gained an ordinary commit, which the merge brings in.
+        (
+            (
+                PRCommit("p1", ("base1",)),
+                PRCommit("b1", ("p1",)),
+                PRCommit("p2", ("p1",)),
+                PRCommit("m1", ("b1", "p2")),
+            ),
+            "b1",
+            "m1",
+            False,
+        ),
+        ((*BRANCH, MERGE_BASE, PRCommit("c1", ("m1",))), "a2", "c1", False),
+        ((*BRANCH, PRCommit("c1", ("a2",))), "a2", "c1", False),
+        # Merging another branch brings commits that are not in the base.
+        ((*BRANCH, PRCommit("x1", ("a1",)), PRCommit("m1", ("a2", "x1"))), "a2", "m1", False),
+        # A rebase or force push drops the old head from the PR.
+        ((PRCommit("r1", ("base2",)), PRCommit("r2", ("r1",))), "a2", "r2", False),
+        ((*BRANCH, MERGE_BASE), "a2", "elsewhere", False),
+        (BRANCH, "a2", "a2", False),
+        ((), "a2", "m1", False),
+    ],
+)
+def test_merges_only_requires_every_added_commit_to_be_a_merge(
+    commits: tuple[PRCommit, ...], old: str, new: str, expected: bool
+) -> None:
+    assert merges_only(commits, old, new) is expected
+
+
+async def wait_on_author(forge: FakeForge, service: DiffButler, store: SQLiteQueueStore) -> None:
+    """Sync a PR into author state through a submitted review with comments."""
+    request = RequestEvent("request:1", NOW)
+    forge.prs[REF] = replace(PR, head_sha="a2")
+    forge.discovery = Discovery((RequestedPR(forge.prs[REF], ("user:reader",)),), True)
+    forge.activity = ReviewActivity(ACCOUNT, (request,))
+    await service.sync()
+    review = ReviewEvent("review:1", NOW + timedelta(seconds=1), "reader", "COMMENTED", "a2")
+    forge.activity = ReviewActivity(ACCOUNT, (request,), (review,))
+    await service.sync()
+    assert (await store.snapshot(ACCOUNT)).items[0].state == "PENDING_AUTHOR_CHANGES"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("follow", [False, True])
+async def test_merge_only_push_keeps_waiting_on_author(database: Database, follow: bool) -> None:
+    forge = FakeForge()
+    store = SQLiteQueueStore(database)
+    service = DiffButler(store, forge)
+    await wait_on_author(forge, service, store)
+    before = (await store.snapshot(ACCOUNT)).items[0]
+    forge.prs[REF] = replace(PR, head_sha="m1")
+    forge.commits = (*BRANCH, MERGE_BASE)
+    if follow:
+        await service.follow_pr(REF)
+    else:
+        await service.sync()
+    item = (await store.snapshot(ACCOUNT)).items[0]
+    assert item.state == "PENDING_AUTHOR_CHANGES"
+    assert item.pull_request.head_sha == "m1"
+    assert (item.cycle, item.task_id) == (before.cycle, before.task_id)
+    assert before.posted_at is not None and item.posted_at == before.posted_at
+    assert item.notice == "Merge commits only; still waiting on the author"
+    await service.sync()
+    assert (await store.snapshot(ACCOUNT)).items[0].state == "PENDING_AUTHOR_CHANGES"
+
+    # The next ordinary commit is new work for the reviewer.
+    forge.prs[REF] = replace(PR, head_sha="c1")
+    forge.commits = (*BRANCH, MERGE_BASE, PRCommit("c1", ("m1",)))
+    await service.sync()
+    item = (await store.snapshot(ACCOUNT)).items[0]
+    assert item.state == "PENDING_AI_REVIEW"
+    assert item.notice == "New commits detected"
+
+
+@pytest.mark.asyncio
+async def test_follow_rechecks_account_after_listing_commits(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forge = FakeForge()
+    store = SQLiteQueueStore(database)
+    service = DiffButler(store, forge)
+    await wait_on_author(forge, service, store)
+    before = await store.snapshot(ACCOUNT)
+    forge.prs[REF] = replace(PR, head_sha="m1")
+
+    async def switch_account(ref: PRRef) -> tuple[PRCommit, ...]:
+        forge.account = replace(ACCOUNT, login="second")
+        return (*BRANCH, MERGE_BASE)
+
+    monkeypatch.setattr(forge, "list_pull_request_commits", switch_account)
+    with pytest.raises(ForgeError, match="Account changed"):
+        await service.follow_pr(REF)
+    assert await store.snapshot(ACCOUNT) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["commits", "unlisted", "requested", "check"])
+async def test_merge_only_exemption_is_narrow(database: Database, case: str) -> None:
+    forge = FakeForge()
+    store = SQLiteQueueStore(database)
+    service = DiffButler(store, forge)
+    await wait_on_author(forge, service, store)
+    forge.prs[REF] = replace(PR, head_sha="m1")
+    forge.commits = (*BRANCH, MERGE_BASE)
+    if case == "commits":
+        forge.commits = (*BRANCH, PRCommit("c1", ("a2",)), PRCommit("m1", ("c1", "base2")))
+    elif case == "unlisted":
+        forge.commits = None
+    elif case == "requested":
+        renewed = RequestEvent("request:2", NOW + timedelta(seconds=2))
+        forge.activity = replace(forge.activity, requests=(*forge.activity.requests, renewed))
+    else:
+        snapshot = await store.snapshot(ACCOUNT)
+        checked = replace(snapshot.items[0], state="FINDINGS_TRIAGE")
+        await store.apply(ACCOUNT, snapshot.version, (checked,))
+    await service.sync()
+    assert (await store.snapshot(ACCOUNT)).items[0].state == "PENDING_AI_REVIEW"
 
 
 def test_foreground_resume_attends_reviews_after_every_earlier_background_run() -> None:
