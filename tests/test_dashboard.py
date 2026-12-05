@@ -975,6 +975,9 @@ async def test_dashboard_state_actions_history_and_browser_failure(
         assert saved.notice == "Ready to approve chosen locally"
         assert opened == [PR.url]
         await pilot.press("s", "S")
+        await asyncio.wait_for(
+            asyncio.gather(*(worker.wait() for worker in app.workers)), timeout=5
+        )
         await pilot.pause()
         prefs = await SQLiteDashboardStore(database).preferences()
         assert prefs["sort_by"] == "number" and prefs["sort_desc"] == "false"
