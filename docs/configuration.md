@@ -348,14 +348,14 @@ Requests and approvals come from forge activity saved on refresh, so a PR whose
 activity has not yet been fetched since upgrading stays visible.
 History, accessible-PR search, monitoring, and saved review state are preserved.
 
-`ui.max_request_age_days` defaults to `30`, hiding a pending PR from the same local
-queue views when the newest review request addressed to you or one of your teams is
-older than that many days. A PR stays visible once you act on it: queuing or running
-an AI review, any state other than pending, or a review you submitted on the forge after
-that request. A PR with no recorded request, such as one you only follow or monitor,
-is unaffected. A new review request brings the PR back. Set it to `0`, or use
-`DIFFBUTLER_UI__MAX_REQUEST_AGE_DAYS=0`, to show all requests; values above `36500`
-are rejected. Request times come from forge activity saved on refresh, so a PR whose
+`ui.max_request_age_days` defaults to `0`, which shows all requests. Set it to a
+number of days, or use `DIFFBUTLER_UI__MAX_REQUEST_AGE_DAYS`, to hide a pending PR from
+the same local queue views when the newest review request addressed to you or one of
+your teams is older than that many days. A PR stays visible once you act on it:
+queuing or running an AI review, any state other than pending, or a review you
+submitted on the forge after that request. A PR with no recorded request, such as one you only follow or monitor,
+is unaffected. A new review request brings the PR back. Values above `36500` are
+rejected. Request times come from forge activity saved on refresh, so a PR whose
 activity has not yet been fetched stays visible. History, accessible-PR search,
 monitoring, and saved review state are preserved.
 

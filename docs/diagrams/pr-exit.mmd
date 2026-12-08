@@ -10,7 +10,7 @@ flowchart LR
     board -.->|"you are assigned,<br/>unless selected with R<br/>or include_assigned_prs<br/>is set"| hidden["Hidden"]
     board -.->|"converted to draft,<br/>unless selected with R<br/>or include_draft_prs<br/>is set"| draft["Hidden while<br/>a draft"]
     draft -.->|"marked ready<br/>for review"| board
-    board -.->|"still pending and not<br/>reviewed since a<br/>request older than<br/>max_request_age_days,<br/>unless selected with R"| stale["Hidden until<br/>requested again"]
+    board -.->|"still pending and not<br/>reviewed since a<br/>request older than<br/>max_request_age_days<br/>(when set), unless<br/>selected with R"| stale["Hidden until<br/>requested again"]
     stale -.->|"new review<br/>request"| board
     board -.->|"still pending, requested<br/>only through teams,<br/>and a teammate<br/>approved for each,<br/>unless selected with R<br/>or include_team_<br/>approved_prs is set"| team["Hidden while<br/>approved"]
     team -.->|"team requested<br/>again, or approval<br/>withdrawn"| board

@@ -237,8 +237,12 @@ async def test_max_request_age_setting_hides_old_requests(
     )
     await DiffButler(queue, forge).sync()
     config = path.read_text()
-    # The default is 30 days; 0 disables the cutoff.
-    for setting, visible in (("", False), ("max_request_age_days = 0", True)):
+    # The default 0 disables the cutoff.
+    for setting, visible in (
+        ("", True),
+        ("max_request_age_days = 30", False),
+        ("max_request_age_days = 0", True),
+    ):
         path.write_text(config + f"\n[ui]\n{setting}\n")
         assert bool(await dashboard_rows(path)) is visible
         assert bool(await local_queue(path, "active", None)) is visible

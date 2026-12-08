@@ -77,11 +77,11 @@ to you keeps the PR visible, and a new request to the team brings it back. Set
 `include_team_approved_prs = true` in `[ui]` to include them; selecting a PR with `R`
 shows it while it is active.
 
-Pending PRs whose newest review request to you or your team is more than 30 days old
-are hidden as well, unless you have started an AI review or submitted a review on the
-forge since that request. A new request brings the PR back. Change the cutoff with
-`max_request_age_days` in `[ui]`; `0` shows all requests. Selecting a PR with `R`
-shows it while it is active.
+Set `max_request_age_days` in `[ui]` to also hide pending PRs whose newest review
+request to you or your team is older than that many days, unless you have started an
+AI review or submitted a review on the forge since that request. A new request brings
+the PR back. The default `0` shows all requests. Selecting a PR with `R` shows it while
+it is active.
 
 The default columns are PR, Title, Author, and State.
 The selected PR's repository, AI status, findings count, and age appear in the preview

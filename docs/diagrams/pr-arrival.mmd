@@ -3,8 +3,8 @@ flowchart LR
     all["A: monitor all open PRs"] --> poll
     poll["Polling GitHub<br/>(repository filters apply)"] -.-> filter
     follow["b: browse and follow"] --> filter
-    filter{"Your own PR, assigned<br/>to you, a draft,<br/>requested over 30 days<br/>ago and not reviewed, or<br/>a team-only request<br/>a teammate approved?"}
-    filter -.->|"no, or include_own_prs /<br/>include_assigned_prs /<br/>include_draft_prs /<br/>max_request_age_days /<br/>include_team_<br/>approved_prs allows it"| board
+    filter{"Your own PR, assigned<br/>to you, a draft, a<br/>team-only request a<br/>teammate approved, or<br/>requested longer ago than<br/>max_request_age_days<br/>(when set) and<br/>not reviewed?"}
+    filter -.->|"no, or include_own_prs /<br/>include_assigned_prs /<br/>include_draft_prs /<br/>include_team_<br/>approved_prs allows it"| board
     filter -.->|"yes"| hidden["Hidden"]
     find["R: find by link or number"] -->|"bypasses filters,<br/>starts a review"| board
     board["On the board as pending,<br/>unless already approved,<br/>closed, or merged"]

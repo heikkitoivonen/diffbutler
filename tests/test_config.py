@@ -16,7 +16,7 @@ def test_defaults_do_not_need_a_config_or_forge(tmp_path: Path) -> None:
     assert settings.ui.include_assigned_prs is False
     assert settings.ui.include_draft_prs is False
     assert settings.ui.include_team_approved_prs is False
-    assert settings.ui.max_request_age_days == 30
+    assert settings.ui.max_request_age_days == 0
     assert settings.ui.columns[3] == settings.ui.sort_by == "state"
     assert settings.ui.sort_desc is True
     assert settings.db.url == f"sqlite+aiosqlite:///{tmp_path}/data/diffbutler/diffbutler.db"
