@@ -145,13 +145,13 @@ async def test_lookup_failure_stays_in_dialog_and_can_retry(
         await pilot.press("R", "1", "enter")
         prompt = app.screen
         assert isinstance(prompt, ReviewPrompt)
+        # Textual applies focus() on a later callback, after busy has already cleared.
         async with asyncio.timeout(5):
-            while prompt.busy:
+            while prompt.busy or not prompt.query_one(Input).has_focus:
                 await pilot.pause()
         message = str(prompt.query_one("#lookup-status", Static).content)
         assert ("timed out" if failure == "timeout" else "closed or merged") in message
         assert not prompt.query_one(Input).disabled
-        assert prompt.query_one(Input).has_focus
         assert not app.review_tasks and not app.rows
         monkeypatch.setattr(
             "diffbutler.ui.tui.review_prompt.follow_review_target_configured",
