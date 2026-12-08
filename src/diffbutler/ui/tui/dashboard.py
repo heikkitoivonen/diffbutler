@@ -266,6 +266,7 @@ class Dashboard(TerminalApp):
         ("c", "resume_session", "Check findings"),
         ("m", "mark_approved", "Mark approved"),
         ("k", "reset_pr", "Reset PR"),
+        ("H", "hide_pr", "Hide PR"),
         ("h", "view_history", "History"),
         ("t", "statistics", "Statistics"),
         ("b", "browse_prs", "Browse all PRs"),
@@ -979,6 +980,12 @@ class Dashboard(TerminalApp):
         self.start(cancel(), message="Cancelling review…")
 
     def action_reset_pr(self) -> None:
+        self.reset_selected(hide=False)
+
+    def action_hide_pr(self) -> None:
+        self.reset_selected(hide=True)
+
+    def reset_selected(self, *, hide: bool) -> None:
         key = self.selected_key()
         if key is None or self.view == "history" or self.attached or key in self.resetting_tasks:
             return
@@ -996,14 +1003,24 @@ class Dashboard(TerminalApp):
             try:
                 # Finish any in-flight refresh before removing its saved tracking.
                 async with self.sync_lock:
-                    result = await reset_task_configured(self.path, UUID(key), stop_review)
+                    result = await reset_task_configured(
+                        self.path, UUID(key), stop_review, hide=hide
+                    )
                     self.status(
-                        f"PR reset; next forge refresh may rediscover it. Cleanup: {result}"
+                        "PR hidden until you are requested directly or review it with R. "
+                        f"Cleanup: {result}"
+                        if hide
+                        else f"PR reset; next forge refresh may rediscover it. Cleanup: {result}"
                     )
             finally:
                 self.resetting_tasks.discard(key)
 
-        self.start(reset(), message="Resetting PR and stopping its review…")
+        self.start(
+            reset(),
+            message="Hiding PR and stopping its review…"
+            if hide
+            else "Resetting PR and stopping its review…",
+        )
 
     async def attach(self, row: DashboardRow) -> None:
         if self.attaching or self.attached:
@@ -1245,7 +1262,8 @@ class Dashboard(TerminalApp):
                 "It does not submit approval.\n"
                 "On check+ (merged with findings), c resumes and m completes it as merged.\n"
                 "A toggles monitoring all open PRs in configured repositories.\n"
-                "h browses offline history. C retries due cleanup.\n"
+                "H hides the PR until you are requested directly or review it with R.\n"
+                "h browses offline history, including hidden PRs. C retries due cleanup.\n"
                 "t shows review statistics from locally observed activity.\n"
                 "Ctrl+R refreshes forge evidence. Ctrl+U checks PyPI for a newer release.\n"
                 "R asks for a PR link or number to review, then a repository if ambiguous.\n"

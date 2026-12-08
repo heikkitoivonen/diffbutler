@@ -149,6 +149,7 @@ Long lines wrap without a horizontal scrollbar; scroll vertically to read more d
 | `w` | Choose pending author changes |
 | `m` | Record your completed approval locally and dispatch cleanup |
 | `k` | Stop the selected PR's review, reset its local tracking, and dispatch cleanup |
+| `H` | Hide the selected PR until you are requested directly or select it with `R` |
 | `enter` | Full orientation, findings, run/session identities, receipts, and cleanup |
 | `D` | Inspect the last run's pinned diff from the configured local repository |
 | `L` | Inspect captured run output, or its deleted/unavailable indication |
@@ -237,7 +238,7 @@ Forge and model text is displayed literally, with terminal control characters re
 `o` only opens the PR: it changes neither the task state nor the selected row. If a
 refresh of the same view removes the selected PR, for example after your approval on
 GitHub is detected, the cursor moves to a neighbouring row; the next `a`, `w`, `m`,
-`k`, or `r` then only reports the move, and pressing it again acts on the new row.
+`k`, `H`, or `r` then only reports the move, and pressing it again acts on the new row.
 Moving the cursor yourself first skips that extra press. A browser failure shows a
 copyable URL. SSH or a missing graphical browser environment uses the same
 URL/clipboard fallback. Local macOS sessions use the default browser without requiring
@@ -266,6 +267,14 @@ automatically. `k` does nothing in History. Cleanup failures remain available fo
 retry with `C`; ownership left by an earlier crashed instance still defers deletion
 until process exit can be established, as described in the
 [session lifecycle guide](session-lifecycle.md).
+
+Use `H` to hide a PR you have nothing to do with, such as one requested only from
+your team. It stops the PR's review and cleans up like `k`, and the cycle remains in
+History with reason `local_hidden`. Unlike `k`, the hide is remembered: refreshes keep
+the PR hidden through new commits, team review requests, and all-PR monitoring. It
+returns as a fresh `pending` cycle when someone newly requests your review directly
+rather than through a team, or when you select it with `R`. No AI review starts
+automatically. `H` does nothing in History.
 
 ## Return reconciliation
 

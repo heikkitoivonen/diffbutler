@@ -234,6 +234,25 @@ def reconcile(
         )
     )
     changed = head_changed or requested_again
+    hidden = current.state == "DONE" and current.completion_reason == "local_hidden"
+    if hidden:
+        # A hidden PR stays hidden through pushes and team requests; only a new
+        # request addressed to the account itself shows it again.
+        direct = max(
+            (event for event in activity.requests if event.team is None),
+            key=lambda event: event.key,
+            default=None,
+        )
+        requested_again = changed = (
+            previous is not None
+            and activity.complete
+            and direct is not None
+            and direct.key > previous.request_key
+            and (
+                current.review_requested_at is None
+                or direct.created_at > current.review_requested_at
+            )
+        )
     result = replace(
         current,
         pull_request=pr,
@@ -270,7 +289,12 @@ def reconcile(
             completion_event=None,
             cycle=current.cycle + (current.state == "DONE"),
             task_id=None if current.state == "DONE" else current.task_id,
-            notice="Review requested again" if requested_again else "New commits detected",
+            following=current.following or hidden,
+            notice="Requested directly; no longer hidden"
+            if hidden
+            else "Review requested again"
+            if requested_again
+            else "New commits detected",
             posted_at=None if current.state == "DONE" else current.posted_at,
         )
     feedback = (

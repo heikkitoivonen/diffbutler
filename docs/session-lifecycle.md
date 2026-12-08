@@ -33,7 +33,9 @@ writes. It then stops and waits for the dashboard's review supervisor before cle
 Worker and foreground claims remain held until verified exit. Retained history remains
 readable without a monitor; rediscovery allocates a new cycle and requires a new explicit
 review action. User-owned agent history and shared repository caches remain subject to
-their normal preservation and retention rules.
+their normal preservation and retention rules. Hiding a PR with `H` does the same with
+reason `local_hidden`, except that it keeps the PR monitor, so refreshes leave the PR
+hidden until a direct review request or an explicit `R` starts a new cycle.
 
 A caller supplies a trusted `SessionCleaner` implementing idempotent deletion of
 only manifest-owned resources and supported backend session data. It receives a

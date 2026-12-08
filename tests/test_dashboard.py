@@ -117,6 +117,41 @@ async def test_k_resets_only_selected_pr_and_refresh_rediscovers_it(
         assert fresh.row.tracked.state == "PENDING_AI_REVIEW" and fresh.run_status == ""
 
 
+@pytest.mark.serial
+@pytest.mark.asyncio
+async def test_shift_h_hides_selected_pr_across_refreshes(
+    ledger: tuple[Database, SQLiteQueueStore, FakeForge, Path],
+) -> None:
+    database, queue, forge, path = ledger
+    app = Dashboard(path, load_settings(path), offline=True)
+    async with app.run_test() as pilot:
+        row = app.selected()
+        assert row is not None
+        selected_id = row.row.tracked.task_id
+        await pilot.press("H")
+        async with asyncio.timeout(10):
+            while app.resetting_tasks:
+                await pilot.pause()
+        await pilot.pause()
+        assert not app.rows
+        cycles = await SQLiteDashboardStore(database).cycles()
+        (hidden,) = cycles
+        assert hidden.task_id == selected_id and hidden.completion_reason == "local_hidden"
+        assert hidden.cleanup_status == "succeeded"
+        await pilot.press("h")
+        assert str(selected_id) in app.history
+        await pilot.press("H")  # History is read-only.
+        assert await SQLiteDashboardStore(database).cycles() == cycles
+        await pilot.press("h")
+        await DiffButler(queue, forge).sync()
+        await app.reload()
+        assert not app.rows
+    (item,) = (await queue.snapshot(ACCOUNT)).items
+    assert item.sources == ("user:reader",)  # Request membership is kept.
+    for view in ("active", "requested", "following", "triage", "posted"):
+        assert await dashboard_rows(path, view) == ()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sources", [("user:reader",), ("team:acme/reviewers",), ()])
 @pytest.mark.parametrize("kind", ["own", "assigned", "draft"])

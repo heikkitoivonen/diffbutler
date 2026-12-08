@@ -372,6 +372,42 @@ async def test_pr_reset_retains_history_and_ownership_until_exit(
     assert len(await dashboard.cycles()) == 3
 
 
+@pytest.mark.parametrize("state", ["queued", "running"])
+async def test_pr_hide_keeps_monitor_and_ownership_until_exit(
+    database: Database, state: str
+) -> None:
+    forge, identity = await seed(database)
+    reviews = service(database)
+    dashboard = SQLiteDashboardStore(database)
+    queue = SQLiteQueueStore(database)
+    lifecycle = LifecycleService(SQLiteLifecycleStore(database), Cleaner())
+    run = await reviews.request_review(identity)
+    claim = await reviews.claim_review(run.id) if state == "running" else None
+    before = await queue.snapshot(ACCOUNT)
+    await dashboard.reset_task(identity.task_id, hide=True)
+    (item,) = (await queue.snapshot(ACCOUNT)).items
+    assert item.task_id == identity.task_id and item.state == "DONE"
+    assert item.completion_reason == "local_hidden"
+    assert not item.following and not item.explicit_review
+    with pytest.raises(SyncConflict):
+        await queue.apply(ACCOUNT, before.version, before.items)
+    with pytest.raises(ReviewConflict):
+        await reviews.request_review(identity)
+    with pytest.raises(ReviewConflict):
+        await dashboard.reset_task(identity.task_id, hide=True)
+    cancelled = await reviews.get_run(run.id)
+    assert cancelled.status == "cancelled" and cancelled.status_reason == "PR hidden locally"
+    if claim is not None:
+        assert not await lifecycle.cleanup_once()
+        await reviews.release_review(claim.token)
+    assert await lifecycle.cleanup_once()
+    (cycle,) = await dashboard.cycles()
+    assert cycle.completion_reason == "local_hidden" and cycle.cleanup_status == "succeeded"
+    await DiffButler(queue, forge).sync()
+    (item,) = (await queue.snapshot(ACCOUNT)).items
+    assert item.task_id == identity.task_id and item.state == "DONE"
+
+
 async def test_cleaned_raw_output_is_not_recoverable_from_database_files(tmp_path: Path) -> None:
     database = Database(f"sqlite+aiosqlite:///{tmp_path}/residue.db")
     await database.initialize()

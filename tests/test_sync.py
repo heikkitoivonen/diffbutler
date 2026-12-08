@@ -35,6 +35,7 @@ from diffbutler.domain.sync import (
 )
 from diffbutler.forges.base import ForgeError
 from diffbutler.store.base import SyncConflict
+from diffbutler.store.dashboard import SQLiteDashboardStore
 from diffbutler.store.database import Database
 from diffbutler.store.models import AIRun, CleanupJob, ObservedActivity, ReviewTask
 from diffbutler.store.queue import SQLiteQueueStore
@@ -513,6 +514,82 @@ async def test_explicit_selection_shows_team_approved_request(database: Database
     await service.sync()
     assert await list_queue(store) == ()
     await service.follow_pr(REF, for_review=True)
+    assert len(await list_queue(store)) == 1
+
+
+async def hide(store: SQLiteQueueStore) -> TrackedPR:
+    (item,) = (await store.snapshot(ACCOUNT)).items
+    assert item.task_id is not None
+    await SQLiteDashboardStore(store.database).reset_task(item.task_id, hide=True)
+    return item
+
+
+@pytest.mark.asyncio
+async def test_hidden_pr_stays_hidden_until_requested_directly(database: Database) -> None:
+    forge = FakeForge()
+    store = SQLiteQueueStore(database)
+    service = DiffButler(store, forge, monitor_repositories=("acme/api",))
+    seen_direct = RequestEvent("request:0", NOW - timedelta(hours=1))
+    forge.prs[REF] = TEAM_PR
+    forge.discovery = Discovery((RequestedPR(TEAM_PR, (f"team:{TEAM}",)),), True)
+    forge.activity = ReviewActivity(ACCOUNT, (seen_direct, TEAM_REQUEST))
+    await service.sync()
+    hidden = await hide(store)
+
+    pushed = replace(TEAM_PR, head_sha="head2")
+    forge.prs[REF] = pushed
+    forge.discovery = Discovery((RequestedPR(pushed, (f"team:{TEAM}",)),), True)
+    team_again = RequestEvent("request:2", NOW + timedelta(hours=2), TEAM)
+    direct = RequestEvent("request:3", NOW + timedelta(hours=3))
+    for activity in (
+        ReviewActivity(ACCOUNT, (seen_direct, TEAM_REQUEST, team_again)),
+        ReviewActivity(ACCOUNT, (seen_direct, TEAM_REQUEST, team_again, direct), complete=False),
+    ):
+        forge.activity = activity
+        await service.sync()
+        assert await list_queue(store) == ()
+        assert await list_queue(store, view="following") == ()
+        (item,) = (await store.snapshot(ACCOUNT)).items
+        assert (item.task_id, item.cycle, item.state, item.completion_reason) == (
+            hidden.task_id,
+            hidden.cycle,
+            "DONE",
+            "local_hidden",
+        )
+
+    # All-PR monitoring alone keeps refreshing the PR without showing it.
+    pushed = replace(TEAM_PR, head_sha="head3")
+    forge.prs[REF] = pushed
+    forge.discovery = Discovery((), True)
+    forge.activity = ReviewActivity(ACCOUNT, (seen_direct, TEAM_REQUEST, team_again))
+    await service.sync()
+    assert await list_queue(store) == ()
+    (item,) = (await store.snapshot(ACCOUNT)).items
+    assert item.pull_request.head_sha == "head3" and item.task_id == hidden.task_id
+
+    forge.activity = ReviewActivity(ACCOUNT, (seen_direct, TEAM_REQUEST, team_again, direct))
+    await service.sync()
+    (row,) = await list_queue(store)
+    assert row.tracked.task_id != hidden.task_id and row.tracked.cycle == hidden.cycle + 1
+    assert row.tracked.state == "PENDING_AI_REVIEW" and row.tracked.following
+    assert row.tracked.notice == "Requested directly; no longer hidden"
+
+
+@pytest.mark.asyncio
+async def test_explicit_selection_shows_hidden_pr(database: Database) -> None:
+    forge = FakeForge()
+    store = SQLiteQueueStore(database)
+    service = DiffButler(store, forge)
+    forge.prs[REF] = TEAM_PR
+    forge.discovery = Discovery((RequestedPR(TEAM_PR, (f"team:{TEAM}",)),), True)
+    forge.activity = ReviewActivity(ACCOUNT, (TEAM_REQUEST,))
+    await service.sync()
+    hidden = await hide(store)
+    await service.sync()
+    assert await list_queue(store) == ()
+    row = await service.follow_pr(REF, for_review=True)
+    assert row.tracked.task_id != hidden.task_id and row.tracked.cycle == hidden.cycle + 1
+    assert row.tracked.state == "PENDING_AI_REVIEW" and row.tracked.explicit_review
     assert len(await list_queue(store)) == 1
 
 

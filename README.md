@@ -125,6 +125,8 @@ and read-only review instructions; source sent to the agent may go to its model 
   [dashboard guide](docs/dashboard.md) to turn this off.
 - `k`: Stop the selected PR's review and reset its local tracking and owned resources.
   It disappears until a forge refresh rediscovers it; review history is retained.
+- `H`: Hide a PR that is not yours, such as one requested only from your team. It
+  stays hidden until someone requests your review directly or you select it with `R`.
 - `h`: View completed review history.
 - `t`: View review statistics for the last 365, 30, and 7 days.
 - `,`: Edit settings; saved changes apply without restarting.
@@ -172,10 +174,11 @@ refuse it.
 
 How it leaves:
 
-![Flow diagram: m, your approval, or a close or merge moves a PR to done and history, except that a merged check PR stays on the board as check+; k removes it until a refresh finds it still requested or monitored; becoming an assignee hides it unless include_assigned_prs is set or it was selected with R; converting it to draft hides it unless include_draft_prs is set or it was selected with R, until it is marked ready for review; when max_request_age_days is set, a still-pending PR whose request is older than it and not reviewed since hides unless it was selected with R, until it is requested again; a still-pending PR requested only through teams hides once a teammate approves it for each, unless include_team_approved_prs is set or it was selected with R, until the team is requested again or the approval is withdrawn.](https://raw.githubusercontent.com/heikkitoivonen/diffbutler/main/docs/diagrams/pr-exit.svg)
+![Flow diagram: m, your approval, or a close or merge moves a PR to done and history, except that a merged check PR stays on the board as check+; k removes it until a refresh finds it still requested or monitored; H hides it, listed in history, until you are requested directly or select it with R; becoming an assignee hides it unless include_assigned_prs is set or it was selected with R; converting it to draft hides it unless include_draft_prs is set or it was selected with R, until it is marked ready for review; when max_request_age_days is set, a still-pending PR whose request is older than it and not reviewed since hides unless it was selected with R, until it is requested again; a still-pending PR requested only through teams hides once a teammate approves it for each, unless include_team_approved_prs is set or it was selected with R, until the team is requested again or the approval is withdrawn.](https://raw.githubusercontent.com/heikkitoivonen/diffbutler/main/docs/diagrams/pr-exit.svg)
 
 A PR stays on the board when its review request is withdrawn; press `k` to remove it.
-A PR you only followed stays away after `k` until you follow it again.
+A PR you only followed stays away after `k` until you follow it again. Press `H` to
+keep a PR off the board even while it remains requested from your team.
 
 ## Reset
 

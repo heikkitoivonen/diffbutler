@@ -126,10 +126,10 @@ class ManagedReviews:
         return await self.leases.cleanup_status()
 
     async def reset_task(
-        self, task_id: UUID, stop_review: Callable[[], Awaitable[None]]
+        self, task_id: UUID, stop_review: Callable[[], Awaitable[None]], *, hide: bool = False
     ) -> CleanupStatus:
         """Invalidate before stopping the local supervisor, then clean up after exit."""
-        await SQLiteDashboardStore(self.store.database).reset_task(task_id)
+        await SQLiteDashboardStore(self.store.database).reset_task(task_id, hide=hide)
         await stop_review()
         return await self.cleanup()
 
@@ -409,11 +409,15 @@ async def approved_configured(path: Path | None, value: str, login: str | None) 
 
 
 async def reset_task_configured(
-    path: Path | None, task_id: UUID, stop_review: Callable[[], Awaitable[None]]
+    path: Path | None,
+    task_id: UUID,
+    stop_review: Callable[[], Awaitable[None]],
+    *,
+    hide: bool = False,
 ) -> CleanupStatus:
     async with local_store(path) as (queue, settings):
         managed = ManagedReviews(queue.database, settings, await owned_directories(settings))
-        return await managed.reset_task(task_id, stop_review)
+        return await managed.reset_task(task_id, stop_review, hide=hide)
 
 
 @asynccontextmanager

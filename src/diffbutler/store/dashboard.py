@@ -32,8 +32,12 @@ class SQLiteDashboardStore:
     def __init__(self, database: Database) -> None:
         self.database = database
 
-    async def reset_task(self, task_id: UUID) -> None:
-        """Forget active monitoring and invalidate work, retaining history and cleanup ownership."""
+    async def reset_task(self, task_id: UUID, *, hide: bool = False) -> None:
+        """Forget active monitoring and invalidate work, retaining history and cleanup ownership.
+
+        `hide` instead keeps the monitor, so refreshes keep the PR hidden until the
+        account is requested directly or the user explicitly reviews it.
+        """
         async with self.database.sessions() as db:
             await db.execute(text("BEGIN IMMEDIATE"))
             task = await db.get(ReviewTask, task_id)
@@ -54,11 +58,12 @@ class SQLiteDashboardStore:
                     cycle.snapshot_json = monitor.snapshot_json
             await transition(db, task, "DONE")
             task.completed_at = utc_now()
-            task.completion_reason = "local_reset"
+            task.completion_reason = "local_hidden" if hide else "local_reset"
             task.completion_source = "local"
             task.completed_head_sha = str(monitor.snapshot_json["head_sha"])
             task.following = False
-            task.request_sources_json = []
+            if not hide:
+                task.request_sources_json = []
             runs = await db.scalars(
                 select(AIRun).where(
                     AIRun.review_task_id == task_id, AIRun.status.in_(("queued", "running"))
@@ -66,11 +71,16 @@ class SQLiteDashboardStore:
             )
             for run in runs:
                 run.status = "cancelled"
-                run.status_reason = "PR reset locally"
+                run.status_reason = "PR hidden locally" if hide else "PR reset locally"
                 run.finished_at = utc_now()
             # Claims remain held until their supervisors establish process exit.
             db.add(CleanupJob(review_task_id=task_id))
-            await db.delete(monitor)
+            if hide:
+                monitor.following = False
+                monitor.explicit_review = False
+                monitor.notice = ""
+            else:
+                await db.delete(monitor)
             await db.commit()
 
     async def choose_state(self, task_id: UUID, *, waiting: bool) -> None:
